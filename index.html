@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>EcoScan</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- TensorFlow MUST load before COCO-SSD. Using defer=false, in order. -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+<style>
+:root{
+  --bg:#06120a;--bg2:#0c1f12;--sur:rgba(255,255,255,0.045);
+  --bor:rgba(52,211,100,0.18);--g:#2dcc6f;--g2:#1a8a47;
+  --glow:rgba(45,204,111,0.22);--tx:#e2f5e8;
+  --mu:rgba(226,245,232,0.5);--di:rgba(226,245,232,0.25);
+  --warn:#f5a623;--err:#f55b5b;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;width:100%;background:var(--bg);color:var(--tx);font-family:'Outfit',sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+#shell{display:flex;flex-direction:column;height:100dvh;height:100vh;max-width:520px;margin:0 auto;overflow:hidden}
+
+/* HEADER */
+#hdr{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:10px 16px;padding-top:calc(10px + var(--st));background:rgba(6,18,10,0.96);border-bottom:1px solid var(--bor);z-index:20}
+.logo{display:flex;align-items:center;gap:8px}
+.logo-hex{width:30px;height:30px;background:linear-gradient(135deg,var(--g2),var(--g));border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 12px var(--glow)}
+.logo-name{font-family:'Archivo Black',sans-serif;font-size:19px;letter-spacing:-.5px}
+.logo-name span{color:var(--g)}
+.tabs{display:flex;gap:2px;background:rgba(255,255,255,0.06);border-radius:9px;padding:3px}
+.tab{padding:5px 13px;border:none;background:transparent;color:var(--mu);border-radius:6px;font-size:12px;font-weight:600;font-family:'Outfit',sans-serif;cursor:pointer;transition:all .2s}
+.tab.on{background:var(--g2);color:var(--tx)}
+
+/* SCREENS */
+.screen{display:none;flex:1;flex-direction:column;overflow:hidden}
+.screen.on{display:flex}
+
+/* STATUS BAR */
+#top-status{flex-shrink:0;margin:8px 12px 0;background:var(--sur);border:1px solid var(--bor);border-radius:10px;padding:9px 13px;display:flex;align-items:center;gap:8px;min-height:38px}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--di)}
+.dot.pulse{background:var(--g);animation:dp 1.2s ease-in-out infinite}
+.dot.scan{background:var(--g);animation:ds .6s ease-in-out infinite}
+.dot.err{background:var(--err)}
+@keyframes dp{0%,100%{opacity:1}50%{opacity:.2}}
+@keyframes ds{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.5)}}
+#top-msg{font-size:12px;color:var(--mu);flex:1;line-height:1.4}
+.pring{width:18px;height:18px;border:2px solid rgba(45,204,111,.2);border-top-color:var(--g);border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* CAMERA */
+#cam-box{flex-shrink:0;margin:8px 12px 0;border-radius:16px;overflow:hidden;position:relative;background:#000;border:1.5px solid var(--bor)}
+#vid{width:100%;display:block;aspect-ratio:4/3;object-fit:cover}
+#det-canvas{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+.brk{position:absolute;width:22px;height:22px;pointer-events:none;z-index:3}
+.brk::before,.brk::after{content:'';position:absolute;background:var(--g);border-radius:1px}
+.tl{top:10px;left:10px}.tl::before{top:0;left:0;width:100%;height:2px}.tl::after{top:0;left:0;width:2px;height:100%}
+.tr{top:10px;right:10px}.tr::before{top:0;right:0;width:100%;height:2px}.tr::after{top:0;right:0;width:2px;height:100%}
+.bl{bottom:10px;left:10px}.bl::before{bottom:0;left:0;width:100%;height:2px}.bl::after{bottom:0;left:0;width:2px;height:100%}
+.br{bottom:10px;right:10px}.br::before{bottom:0;right:0;width:100%;height:2px}.br::after{bottom:0;right:0;width:2px;height:100%}
+#sline{position:absolute;left:10px;right:10px;height:2px;background:linear-gradient(90deg,transparent,var(--g) 30%,#9fffbc 50%,var(--g) 70%,transparent);z-index:3;pointer-events:none;display:none;top:10px}
+#sline.on{display:block;animation:sl 1.8s ease-in-out infinite}
+@keyframes sl{0%{top:10px;opacity:1}49%{top:calc(100% - 10px);opacity:.8}50%{opacity:0;top:10px}51%{opacity:1}100%{top:10px;opacity:1}}
+#flash{position:absolute;inset:0;background:rgba(45,204,111,.15);opacity:0;pointer-events:none;z-index:4;border-radius:14px}
+#flash.pop{animation:fp .5s ease-out forwards}
+@keyframes fp{0%{opacity:.7}100%{opacity:0}}
+#nocam{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--bg2);font-size:13px;color:var(--di);z-index:2;text-align:center;padding:20px}
+#nocam .big{font-size:40px;margin-bottom:4px}
+
+/* BUTTON */
+#ctrl{flex-shrink:0;padding:8px 12px}
+#btn-cam{width:100%;padding:13px;background:var(--g2);color:var(--tx);border:none;border-radius:12px;font-size:14px;font-weight:700;font-family:'Outfit',sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;transition:background .2s,transform .1s;box-shadow:0 4px 14px rgba(26,138,71,.35)}
+#btn-cam:active{transform:scale(.98)}
+#btn-cam:disabled{background:rgba(255,255,255,.07);color:var(--di);box-shadow:none;cursor:default}
+
+/* SCROLL */
+#scroll-area{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 12px;padding-bottom:calc(14px + var(--sb))}
+#frozen-hint{display:none;margin-top:7px;text-align:center;font-size:11px;color:var(--g);font-weight:600;padding:6px;background:rgba(45,204,111,.07);border-radius:8px;border:1px solid rgba(45,204,111,.18)}
+#frozen-hint.on{display:block}
+
+/* RESULT CARD */
+#rcard{margin-top:8px;background:var(--sur);border:1px solid var(--bor);border-radius:15px;padding:14px;display:none}
+#rcard.on{display:block;animation:su .35s cubic-bezier(.34,1.56,.64,1)}
+@keyframes su{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.rh{display:flex;align-items:center;gap:11px;margin-bottom:10px}
+.ri{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:23px;flex-shrink:0}
+.rn{font-family:'Archivo Black',sans-serif;font-size:16px;color:var(--tx);line-height:1.2}
+.rt{font-size:11px;color:var(--mu);margin-top:3px}
+.rc{font-size:11px;color:var(--g);margin-top:2px;font-weight:600}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:20px;font-size:11px;font-weight:700;margin-bottom:10px;border:1px solid}
+.by{background:rgba(45,204,111,.1);color:#7fdf9a;border-color:rgba(45,204,111,.28)}
+.bw{background:rgba(245,166,35,.1);color:var(--warn);border-color:rgba(245,166,35,.28)}
+.bn{background:rgba(245,91,91,.1);color:#f59a9a;border-color:rgba(245,91,91,.28)}
+.tip{background:rgba(0,0,0,.2);border-radius:10px;padding:11px 13px;border-left:2.5px solid var(--g);font-size:13px;line-height:1.7;color:rgba(226,245,232,.75)}
+
+/* EDU */
+#edu{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 12px;padding-bottom:calc(20px + var(--sb));flex-direction:column}
+.etit{font-family:'Archivo Black',sans-serif;font-size:17px;color:var(--g);margin-bottom:12px}
+.mc{background:var(--sur);border:1px solid var(--bor);border-radius:13px;margin-bottom:9px;overflow:hidden;transition:border-color .2s}
+.mc.open{border-color:rgba(45,204,111,.45)}
+.mch{display:flex;align-items:center;gap:11px;padding:12px 13px;cursor:pointer;-webkit-user-select:none;user-select:none}
+.mci{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
+.mcn{font-family:'Archivo Black',sans-serif;font-size:13px;color:var(--tx)}
+.mcs{font-size:11px;color:var(--di);margin-top:2px}
+.mca{margin-left:auto;color:var(--di);font-size:11px;transition:transform .25s;flex-shrink:0}
+.mc.open .mca{transform:rotate(90deg)}
+.mcb{display:none;padding:0 13px 13px;border-top:1px solid rgba(255,255,255,.05)}
+.mc.open .mcb{display:block}
+.es{margin-top:10px}
+.esh{font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--g);margin-bottom:5px}
+.esp{font-size:12.5px;line-height:1.7;color:rgba(226,245,232,.7)}
+.fl{list-style:none;display:flex;flex-direction:column;gap:5px}
+.fl li{display:flex;gap:8px;font-size:12.5px;line-height:1.6;color:rgba(226,245,232,.7)}
+.fl li::before{content:'▸';color:var(--g);font-size:10px;flex-shrink:0;margin-top:3px}
+.ib{display:flex;align-items:center;gap:8px;margin-top:7px}
+.ibl{font-size:11px;color:var(--di);width:90px;flex-shrink:0}
+.ibt{flex:1;height:5px;background:rgba(255,255,255,.07);border-radius:3px;overflow:hidden}
+.ibf{height:5px;border-radius:3px}
+::-webkit-scrollbar{width:3px}
+::-webkit-scrollbar-thumb{background:rgba(45,204,111,.2);border-radius:3px}
+</style>
+</head>
+<body>
+<div id="shell">
+
+  <header id="hdr">
+    <div class="logo">
+      <div class="logo-hex">🌿</div>
+      <div class="logo-name">Eco<span>Scan</span></div>
+    </div>
+    <div class="tabs">
+      <button class="tab on" onclick="goTab('scan',this)">Escanear</button>
+      <button class="tab"    onclick="goTab('edu',this)">Aprender</button>
+    </div>
+  </header>
+
+  <!-- SCAN -->
+  <div id="scan" class="screen on">
+    <div id="top-status">
+      <div class="dot" id="dot"></div>
+      <span id="top-msg">Iniciando…</span>
+      <div class="pring" id="pring"></div>
+    </div>
+    <div id="cam-box">
+      <video id="vid" autoplay playsinline muted></video>
+      <canvas id="det-canvas"></canvas>
+      <div class="brk tl"></div><div class="brk tr"></div>
+      <div class="brk bl"></div><div class="brk br"></div>
+      <div id="sline"></div>
+      <div id="flash"></div>
+      <div id="nocam">
+        <div class="big">📷</div>
+        <div>Presiona el botón para activar la cámara</div>
+      </div>
+    </div>
+    <div id="ctrl">
+      <button id="btn-cam" onclick="startCam()" disabled>📷 Activar cámara</button>
+    </div>
+    <div id="scroll-area">
+      <div id="frozen-hint">🔒 Resultado fijo — aleja el objeto para escanear otro</div>
+      <div id="rcard">
+        <div class="rh">
+          <div class="ri" id="ri">♻️</div>
+          <div>
+            <div class="rn" id="rn">—</div>
+            <div class="rt" id="rt">—</div>
+            <div class="rc" id="rc"></div>
+          </div>
+        </div>
+        <div id="rbadge"></div>
+        <div class="tip" id="rtip">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EDU -->
+  <div id="edu" class="screen"></div>
+
+</div>
+
+<script>
+// ═══════════════════════════
+// DATA
+// ═══════════════════════════
+const RMAP={
+  bottle:{es:'Botella',tipo:'Plástico PET o Vidrio',i:'🍾',bg:'rgba(45,204,111,.15)',r:'si',tip:'Si es plástico flexible (PET) va al contenedor amarillo. Si es vidrio, al verde. Vacíala y enjuágala antes de reciclar.'},
+  cup:{es:'Vaso',tipo:'Papel plastificado',i:'☕',bg:'rgba(245,166,35,.12)',r:'warn',tip:'Los vasos desechables tienen capa plástica y casi no se reciclan. Usa vasos reutilizables.'},
+  bowl:{es:'Recipiente / Bol',tipo:'Plástico o cerámica',i:'🥣',bg:'rgba(33,150,243,.12)',r:'warn',tip:'Depende del material. Plástico: busca el código en la base. Cerámica y porcelana van al punto limpio.'},
+  banana:{es:'Orgánico – Banana',tipo:'Residuo orgánico',i:'🍌',bg:'rgba(255,235,59,.12)',r:'si',tip:'Los residuos orgánicos van al compostaje o contenedor marrón. Producen abono natural.'},
+  apple:{es:'Orgánico – Fruta',tipo:'Residuo orgánico',i:'🍎',bg:'rgba(229,57,53,.12)',r:'si',tip:'Residuo orgánico compostable. Deposítalo en el contenedor orgánico o composta en casa.'},
+  orange:{es:'Orgánico – Naranja',tipo:'Residuo orgánico',i:'🍊',bg:'rgba(245,124,0,.12)',r:'si',tip:'Residuo orgánico. Va al contenedor marrón o compostaje.'},
+  'cell phone':{es:'Teléfono móvil',tipo:'Residuo electrónico RAEE',i:'📱',bg:'rgba(156,39,176,.12)',r:'warn',tip:'No va en la basura normal. Borra tus datos y llévalo a un punto RAEE o devuélvelo en la tienda.'},
+  laptop:{es:'Laptop',tipo:'Residuo electrónico RAEE',i:'💻',bg:'rgba(156,39,176,.12)',r:'warn',tip:'Residuo electrónico peligroso. Llévalo a un centro de reciclaje de electrónicos.'},
+  keyboard:{es:'Teclado',tipo:'Residuo electrónico RAEE',i:'⌨️',bg:'rgba(156,39,176,.12)',r:'warn',tip:'Va a un punto RAEE. Muchos componentes pueden recuperarse para nuevos dispositivos.'},
+  mouse:{es:'Mouse',tipo:'Residuo electrónico RAEE',i:'🖱️',bg:'rgba(156,39,176,.12)',r:'warn',tip:'Residuo electrónico. Llévalo a un punto RAEE.'},
+  tv:{es:'Televisor',tipo:'Residuo electrónico grande',i:'📺',bg:'rgba(156,39,176,.12)',r:'warn',tip:'Requiere reciclaje especializado. Consulta el servicio municipal de recogida de voluminosos.'},
+  book:{es:'Libro / Papel',tipo:'Papel reciclable',i:'📚',bg:'rgba(255,214,0,.12)',r:'si',tip:'El papel va al contenedor azul. Si está en buen estado, considera donarlo.'},
+  chair:{es:'Silla',tipo:'Residuo voluminoso',i:'🪑',bg:'rgba(121,85,72,.12)',r:'warn',tip:'Residuo voluminoso. Solicita recogida especial al municipio o llévala al punto limpio.'},
+  backpack:{es:'Mochila',tipo:'Textil',i:'🎒',bg:'rgba(100,130,200,.12)',r:'warn',tip:'Los textiles van al contenedor naranja de ropa.'},
+  'potted plant':{es:'Planta en maceta',tipo:'Orgánico + recipiente',i:'🌱',bg:'rgba(45,204,111,.12)',r:'si',tip:'Tierra y planta son orgánicos (compostables). Maceta plástica al amarillo; cerámica al punto limpio.'},
+  vase:{es:'Jarrón',tipo:'Vidrio o cerámica',i:'🏺',bg:'rgba(76,140,180,.12)',r:'warn',tip:'Vidrio al contenedor verde. Cerámica va al punto limpio, NO al contenedor de vidrio.'},
+  clock:{es:'Reloj',tipo:'Residuo electrónico',i:'⏰',bg:'rgba(200,180,100,.12)',r:'warn',tip:'Extrae las pilas primero. El resto va al punto limpio.'},
+  'wine glass':{es:'Copa de vidrio',tipo:'Vidrio reciclable',i:'🍷',bg:'rgba(180,60,60,.12)',r:'si',tip:'El vidrio es 100% reciclable. Va al contenedor verde.'},
+  'sports ball':{es:'Pelota',tipo:'Caucho / Plástico',i:'⚽',bg:'rgba(245,166,35,.12)',r:'warn',tip:'No va al reciclaje normal. Si está rota, al punto limpio.'},
+  handbag:{es:'Bolso',tipo:'Textil / Cuero',i:'👜',bg:'rgba(180,100,140,.12)',r:'warn',tip:'Si está en buen estado, dona. Si deteriorado, al contenedor de ropa o punto limpio.'},
+  umbrella:{es:'Paraguas',tipo:'Residuo complejo',i:'☂️',bg:'rgba(100,100,200,.12)',r:'warn',tip:'Difícil de reciclar por combinar metal, plástico y tela. Al punto limpio.'},
+  person:{es:'Persona',tipo:'—',i:'👤',bg:'rgba(100,120,100,.12)',r:'warn',tip:'Apunta la cámara hacia un objeto o residuo para identificarlo.'},
+  car:{es:'Vehículo',tipo:'Residuo especial',i:'🚗',bg:'rgba(150,120,80,.12)',r:'warn',tip:'Al final de su vida útil debe ir a un centro autorizado (CAT).'},
+  scissors:{es:'Tijeras',tipo:'Metal cortante',i:'✂️',bg:'rgba(150,150,160,.12)',r:'warn',tip:'Van al punto limpio. Envuélvelas en papel por seguridad.'},
+  skateboard:{es:'Skateboard',tipo:'Madera + plástico',i:'🛹',bg:'rgba(180,130,70,.12)',r:'warn',tip:'Separa la madera del plástico y los metales antes del punto limpio.'},
+  suitcase:{es:'Maleta',tipo:'Plástico / Textil',i:'🧳',bg:'rgba(100,130,200,.12)',r:'warn',tip:'Si está en buen estado, dona. Si no, al punto limpio para separar materiales.'},
+  'dining table':{es:'Mesa',tipo:'Residuo voluminoso',i:'🪵',bg:'rgba(121,85,72,.12)',r:'warn',tip:'Mueble voluminoso. Solicita recogida especial al municipio.'},
+  bench:{es:'Banco',tipo:'Residuo voluminoso',i:'🪑',bg:'rgba(121,85,72,.12)',r:'warn',tip:'Mueble voluminoso. Solicita recogida especial.'},
+};
+const DEF={es:'Objeto detectado',tipo:'Material por determinar',i:'🔍',bg:'rgba(45,204,111,.1)',r:'warn',tip:'Acerca el objeto para mejor identificación. Consulta las instrucciones de tu municipio.'};
+
+const EDU=[
+  {n:'Plástico PET',s:'Botellas, envases',i:'🧴',c:'#1565C0',why:'El PET tarda hasta 500 años en descomponerse. Reciclarlo usa 75% menos energía y evita la contaminación de mares.',facts:['Solo el 9% del plástico mundial se recicla','Una botella puede convertirse en fibra textil','8 millones de toneladas llegan al océano cada año'],p:85,q:72},
+  {n:'Vidrio',s:'Botellas, frascos',i:'🍾',c:'#2E7D32',why:'El vidrio es 100% reciclable infinitas veces sin perder calidad.',facts:['Tarda más de 4.000 años en descomponerse','Reciclar 1 botella ahorra energía para un foco 4 horas','Separa por color: verde, ámbar y transparente'],p:40,q:98},
+  {n:'Papel y cartón',s:'Cajas, periódicos',i:'📦',c:'#E65100',why:'Reciclar una tonelada de papel salva 17 árboles y ahorra 7.000 litros de agua.',facts:['Reciclable 5-7 veces antes de perder fibras','Debe estar seco y limpio','El cartón pizza con grasa NO se recicla'],p:50,q:80},
+  {n:'Aluminio',s:'Latas, tapas',i:'🥫',c:'#546E7A',why:'El aluminio reciclado usa solo el 5% de la energía para producirlo desde cero.',facts:['Una lata vuelve al super en 60 días','Puede reciclarse infinitamente','Aplasta las latas para ahorrar espacio'],p:60,q:96},
+  {n:'Electrónicos RAEE',s:'Móviles, pilas, cables',i:'📱',c:'#6A1B9A',why:'Contienen metales tóxicos que contaminan suelos y agua subterránea.',facts:['Solo el 20% se recicla adecuadamente','Un móvil tiene oro, plata y cobre recuperables','Las pilas NO van en la basura normal'],p:92,q:55},
+];
+
+// ═══════════════════════════
+// STATE
+// ═══════════════════════════
+let model=null, camOn=false, stream=null, loopTimer=null, busy=false;
+let frozenLabel='', missingRounds=0;
+const MISSING_MAX=5;
+
+// ═══════════════════════════
+// INIT — wait for window load
+// so both TF scripts are done
+// ═══════════════════════════
+window.addEventListener('load', initModel);
+
+async function initModel(){
+  try{
+    setMsg('Verificando TensorFlow…');
+
+    // Safety check — tf and cocoSsd must exist
+    if(typeof tf === 'undefined'){
+      setMsg('❌ TensorFlow no cargó. Revisa tu conexión a internet y recarga la página.');
+      setDot('err'); hidePring(); return;
+    }
+    if(typeof cocoSsd === 'undefined'){
+      setMsg('❌ COCO-SSD no cargó. Revisa tu conexión y recarga.');
+      setDot('err'); hidePring(); return;
+    }
+
+    setMsg('Iniciando TensorFlow…');
+    await tf.ready();
+
+    setMsg('Cargando modelo de detección (primera vez tarda ~20s)…');
+    model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+
+    hidePring();
+    setDot('pulse');
+    setMsg('✅ Modelo listo — activa la cámara');
+    document.getElementById('btn-cam').disabled = false;
+
+  } catch(e) {
+    setMsg('❌ Error cargando modelo: ' + e.message);
+    setDot('err'); hidePring();
+  }
+}
+
+function setMsg(t){ document.getElementById('top-msg').textContent = t; }
+function hidePring(){ document.getElementById('pring').style.display='none'; }
+function setDot(mode){
+  const d = document.getElementById('dot');
+  d.className = 'dot' + (mode ? ' '+mode : '');
+}
+
+// ═══════════════════════════
+// TAB
+// ═══════════════════════════
+function goTab(id, btn){
+  document.querySelectorAll('.screen').forEach(s=>{ s.classList.remove('on'); s.style.display='none'; });
+  document.querySelectorAll('.tab').forEach(b=> b.classList.remove('on'));
+  const el = document.getElementById(id);
+  el.style.display = 'flex'; el.classList.add('on');
+  btn.classList.add('on');
+}
+
+// ═══════════════════════════
+// CAMERA
+// ═══════════════════════════
+async function startCam(){
+  if(camOn){ stopCam(); return; }
+
+  if(!navigator.mediaDevices?.getUserMedia){
+    setMsg('❌ Tu navegador no soporta acceso a cámara. Usa Chrome o Safari.');
+    return;
+  }
+
+  setMsg('Solicitando permiso de cámara…');
+
+  try{
+    // Try back/environment camera, fallback to any
+    let s;
+    try{
+      s = await navigator.mediaDevices.getUserMedia({
+        video:{ facingMode:{ exact:'environment' }, width:{ ideal:1280 } }, audio:false
+      });
+    } catch{
+      try{
+        s = await navigator.mediaDevices.getUserMedia({
+          video:{ facingMode:'environment' }, audio:false
+        });
+      } catch{
+        s = await navigator.mediaDevices.getUserMedia({ video:true, audio:false });
+      }
+    }
+
+    stream = s;
+    const vid = document.getElementById('vid');
+    vid.srcObject = s;
+
+    await new Promise((res, rej)=>{
+      vid.onloadedmetadata = res;
+      vid.onerror = rej;
+      setTimeout(rej, 8000);
+    });
+    await vid.play();
+
+    document.getElementById('nocam').style.display = 'none';
+    document.getElementById('sline').classList.add('on');
+    document.getElementById('btn-cam').textContent = '⏹ Detener cámara';
+    setDot('scan');
+    setMsg('Detectando objetos…');
+    camOn = true;
+    startLoop();
+
+  } catch(e){
+    let msg = '❌ ';
+    const n = e.name;
+    if(n==='NotAllowedError'||n==='PermissionDeniedError')
+      msg += 'Permiso denegado. Ve a Ajustes del navegador → Cámara y actívala para este sitio.';
+    else if(n==='NotFoundError')
+      msg += 'No se encontró cámara en este dispositivo.';
+    else if(n==='NotReadableError'||n==='TrackStartError')
+      msg += 'Cámara en uso por otra app. Ciérrala e intenta de nuevo.';
+    else if(n==='OverconstrainedError')
+      msg += 'No se pudo acceder a la cámara trasera.';
+    else
+      msg += (e.message || 'Error desconocido.');
+    setMsg(msg);
+  }
+}
+
+function stopCam(){
+  clearInterval(loopTimer); loopTimer=null;
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  document.getElementById('vid').srcObject = null;
+  document.getElementById('nocam').style.display = 'flex';
+  document.getElementById('sline').classList.remove('on');
+  document.getElementById('btn-cam').textContent = '📷 Activar cámara';
+  setDot('pulse');
+  clearCanvas();
+  frozenLabel=''; missingRounds=0;
+  document.getElementById('frozen-hint').classList.remove('on');
+  setMsg('Cámara desactivada — modelo listo');
+  camOn=false;
+}
+
+function clearCanvas(){
+  const c=document.getElementById('det-canvas');
+  c.getContext('2d').clearRect(0,0,c.width,c.height);
+}
+
+// ═══════════════════════════
+// DETECTION LOOP (1.2s)
+// ═══════════════════════════
+function startLoop(){
+  runDetect();
+  loopTimer = setInterval(runDetect, 1200);
+}
+
+async function runDetect(){
+  const vid = document.getElementById('vid');
+  if(!vid.videoWidth || !model || busy) return;
+  busy = true;
+
+  try{
+    const preds = await model.detect(vid);
+    drawBoxes(preds, vid);
+
+    const good = preds.filter(p => p.score >= 0.40);
+
+    if(!good.length){
+      if(frozenLabel){
+        missingRounds++;
+        if(missingRounds >= MISSING_MAX){
+          // Unfreeze
+          frozenLabel=''; missingRounds=0;
+          document.getElementById('frozen-hint').classList.remove('on');
+          document.getElementById('sline').classList.add('on');
+          setDot('scan');
+          setMsg('Detectando objetos…');
+        }
+      }
+    } else {
+      const best = good.reduce((a,b) => a.score>b.score ? a:b);
+      if(best.class !== frozenLabel){
+        frozenLabel = best.class; missingRounds=0;
+        // Freeze
+        document.getElementById('sline').classList.remove('on');
+        setDot('pulse');
+        setMsg('🔒 ' + (RMAP[best.class]||DEF).es + ' identificado');
+        const fl=document.getElementById('flash');
+        fl.classList.remove('pop'); void fl.offsetWidth; fl.classList.add('pop');
+        document.getElementById('frozen-hint').classList.add('on');
+        showResult(best.class, best.score);
+      } else {
+        missingRounds=0;
+      }
+    }
+  } catch(e){ /* silent */ }
+
+  busy=false;
+}
+
+// ═══════════════════════════
+// DRAW BOXES
+// ═══════════════════════════
+function drawBoxes(preds, vid){
+  const box=document.getElementById('cam-box');
+  const canvas=document.getElementById('det-canvas');
+  const dw=box.offsetWidth, dh=box.offsetHeight;
+  if(!dw||!dh) return;
+  canvas.width=dw; canvas.height=dh;
+  const sx=dw/vid.videoWidth, sy=dh/vid.videoHeight;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,dw,dh);
+
+  preds.forEach(p=>{
+    if(p.score<0.35) return;
+    const info=RMAP[p.class]||DEF;
+    const frozen=p.class===frozenLabel;
+    const clr=frozen ? (info.r==='si'?'#2dcc6f':info.r==='warn'?'#f5a623':'#f55b5b') : 'rgba(45,204,111,0.4)';
+    const x=p.bbox[0]*sx, y=p.bbox[1]*sy, w=p.bbox[2]*sx, h=p.bbox[3]*sy;
+
+    if(frozen){ ctx.shadowColor=clr; ctx.shadowBlur=10; }
+    ctx.strokeStyle=clr; ctx.lineWidth=frozen?2.5:1.5;
+    ctx.strokeRect(x,y,w,h); ctx.shadowBlur=0;
+
+    const lbl=(info.es||p.class)+' '+Math.round(p.score*100)+'%';
+    ctx.font='700 12px Outfit,sans-serif';
+    const tw=ctx.measureText(lbl).width;
+    const lx=x, ly=y>22?y-22:y+h+2;
+    ctx.fillStyle=clr; ctx.globalAlpha=.88;
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(lx,ly,tw+10,18,3);
+    else ctx.rect(lx,ly,tw+10,18);
+    ctx.fill(); ctx.globalAlpha=1;
+    ctx.fillStyle='#fff';
+    ctx.fillText(lbl, lx+5, ly+13);
+  });
+}
+
+// ═══════════════════════════
+// RESULT CARD
+// ═══════════════════════════
+function showResult(lbl, score){
+  const info=RMAP[lbl]||DEF;
+  document.getElementById('ri').textContent=info.i;
+  document.getElementById('ri').style.background=info.bg;
+  document.getElementById('rn').textContent=info.es;
+  document.getElementById('rt').textContent=info.tipo;
+  document.getElementById('rc').textContent='Confianza: '+Math.round(score*100)+'%';
+  document.getElementById('rtip').textContent=info.tip;
+  const b=document.getElementById('rbadge');
+  b.innerHTML = info.r==='si'
+    ? '<div class="badge by">♻ Reciclable</div>'
+    : info.r==='warn'
+    ? '<div class="badge bw">⚠ Reciclaje especial</div>'
+    : '<div class="badge bn">✕ No basura normal</div>';
+  const c=document.getElementById('rcard');
+  c.classList.remove('on'); void c.offsetWidth; c.classList.add('on');
+  setTimeout(()=>c.scrollIntoView({behavior:'smooth',block:'nearest'}),120);
+}
+
+// ═══════════════════════════
+// EDU CARDS
+// ═══════════════════════════
+(function buildEdu(){
+  const el=document.getElementById('edu');
+  const t=document.createElement('div'); t.className='etit'; t.textContent='Guía de materiales'; el.appendChild(t);
+  EDU.forEach(m=>{
+    const d=document.createElement('div'); d.className='mc';
+    d.innerHTML=`<div class="mch"><div class="mci" style="background:${m.c}28">${m.i}</div><div><div class="mcn">${m.n}</div><div class="mcs">${m.s}</div></div><div class="mca">▶</div></div><div class="mcb"><div class="es"><div class="esh">¿Por qué reciclarlo?</div><div class="esp">${m.why}</div></div><div class="es"><div class="esh">Datos clave</div><ul class="fl">${m.facts.map(f=>`<li>${f}</li>`).join('')}</ul></div><div class="es"><div class="esh">Impacto ambiental</div><div class="ib"><div class="ibl">Contaminación</div><div class="ibt"><div class="ibf" style="width:${m.p}%;background:#ef9a9a"></div></div></div><div class="ib"><div class="ibl">Reciclabilidad</div><div class="ibt"><div class="ibf" style="width:${m.q}%;background:#7fdf9a"></div></div></div></div></div>`;
+    d.querySelector('.mch').addEventListener('click',()=>d.classList.toggle('open'));
+    el.appendChild(d);
+  });
+})();
+</script>
+</body>
+</html>
